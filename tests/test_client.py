@@ -136,3 +136,25 @@ class MarClientTest(unittest.TestCase):
         with self.assertRaises(Exception) as context:
             client.search(projections=[])
         self.assertIn("unable to find response code", str(context.exception))
+
+    def test_invalid_search_id_rejected(self):
+        for bad_id in ("../evil", "a/b", "a\\b", "id?x=1", "id#frag", ""):
+            client = MarClient(FakeDxlClient([
+                lambda req, bid=bad_id: _json_response(req, {"body": {"id": bid}})
+            ]))
+            with self.assertRaises(Exception) as context:
+                client.search(projections=[])
+            self.assertIn("Invalid search id", str(context.exception))
+
+    def test_terminal_error_status_raises_instead_of_looping(self):
+        for bad_status in ("ERROR", "FAILED", "CANCELLED", "EXPIRED", None):
+            client = MarClient(FakeDxlClient([
+                lambda req: _json_response(req, {"body": {"id": "search-1"}}),
+                lambda req: _json_response(req, {"body": {}}),
+                lambda req, st=bad_status: _json_response(
+                    req, {"body": {"status": st} if st else {}})
+            ]))
+            with self.assertRaises(Exception) as context:
+                client.search(projections=[])
+            self.assertIn("Unexpected MAR search status", str(context.exception))
+

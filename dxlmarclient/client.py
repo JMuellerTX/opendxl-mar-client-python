@@ -9,7 +9,7 @@ import logging
 import time
 from dxlbootstrap.client import Client
 from dxlbootstrap.util import MessageUtils
-from dxlclient import Request
+from dxlclient import Request, DxlException
 from .constants import SortConstants
 
 # Configure local logger
@@ -42,6 +42,18 @@ class MarClient(Client):
         """
         super(MarClient, self).__init__(dxl_client)
         self.__poll_interval = self.__DEFAULT_POLL_INTERVAL
+
+    @staticmethod
+    def _validate_search_id(search_id):
+        """
+        Validates that the search identifier does not contain path traversal
+        or URI delimiter characters.
+
+        :param search_id: The search identifier to validate
+        """
+        if not search_id or not isinstance(search_id, str) or \
+                any(token in search_id for token in ("/", "\\", "..", "?", "#")):
+            raise DxlException("Invalid search id: {0}".format(search_id))
 
     @property
     def poll_interval(self):
@@ -303,6 +315,7 @@ class MarClient(Client):
 
         # Get the search identifier
         search_id = response_dict["body"]["id"]
+        self._validate_search_id(search_id)
 
         # Start the search
         self._invoke_mar_search_api({
@@ -322,9 +335,13 @@ class MarClient(Client):
                 "parameters": {},
                 "body": {}
             })
-            body = response_dict["body"]
-            finished = body["status"] == "FINISHED"
+            body = response_dict.get("body") if isinstance(response_dict, dict) else None
+            status = body.get("status") if isinstance(body, dict) else None
+            finished = status == "FINISHED"
             if not finished:
+                if status not in ("RUNNING", "INITIALIZING", "PENDING", "CREATED"):
+                    raise DxlException(
+                        "Unexpected MAR search status: {0}".format(status))
                 time.sleep(self.__poll_interval)
 
         # Return the results information
@@ -384,6 +401,7 @@ class ResultsContext(object):
 
     def __init__(self, mar_client, search_id, result_count, error_count,
                  host_count, subscribed_host_count):
+        MarClient._validate_search_id(search_id)
         self.__mar_client = mar_client
         self.__search_id = search_id
         self.__result_count = result_count

@@ -42,6 +42,9 @@ class MarClientTest(unittest.TestCase):
         self.assertEqual(10, client.poll_interval)
         with self.assertRaises(Exception):
             client.poll_interval = 1
+        for bad_interval in (float("nan"), float("inf"), float("-inf"), True, "10"):
+            with self.assertRaises(Exception):
+                client.poll_interval = bad_interval
 
     def test_search_and_get_results(self):
         results_body = {
@@ -157,4 +160,39 @@ class MarClientTest(unittest.TestCase):
             with self.assertRaises(Exception) as context:
                 client.search(projections=[])
             self.assertIn("Unexpected MAR search status", str(context.exception))
+
+    def test_malformed_error_and_non_dict_responses(self):
+        # Empty applicationErrorList should not raise IndexError
+        client = MarClient(FakeDxlClient([
+            lambda req: _json_response(req, {"body": {"applicationErrorList": []}}, code=400)
+        ]))
+        with self.assertRaises(Exception) as context:
+            client.search(projections=[])
+        self.assertNotIsInstance(context.exception, (IndexError, TypeError))
+        self.assertIn("400", str(context.exception))
+
+        # body=None with error code should not raise TypeError
+        client = MarClient(FakeDxlClient([
+            lambda req: _json_response(req, {"body": None}, code=502)
+        ]))
+        with self.assertRaises(Exception) as context:
+            client.search(projections=[])
+        self.assertIn("502", str(context.exception))
+
+        # Non-dict JSON response should raise missing response code
+        def raw_response(request, raw):
+            resp = Response(request)
+            resp.payload = raw
+            return resp
+
+        for raw in (b"null", b"[]", b'"str"'):
+            client = MarClient(FakeDxlClient([
+                lambda req, r=raw: raw_response(req, r)
+            ]))
+            with self.assertRaises(Exception) as context:
+                client.search(projections=[])
+            if raw == b"[]":
+                self.assertIn("unable to find response code", str(context.exception))
+            else:
+                self.assertIsInstance(context.exception, ValueError)
 

@@ -6,6 +6,7 @@
 from __future__ import absolute_import
 import json
 import logging
+import math
 import time
 from dxlbootstrap.client import Client
 from dxlbootstrap.util import MessageUtils
@@ -64,7 +65,10 @@ class MarClient(Client):
 
     @poll_interval.setter
     def poll_interval(self, poll_interval):
-        if poll_interval < self.__MIN_POLL_INTERVAL:
+        if isinstance(poll_interval, bool) or \
+                not isinstance(poll_interval, (int, float)) or \
+                not math.isfinite(poll_interval) or \
+                poll_interval < self.__MIN_POLL_INTERVAL:
             raise Exception(
                 "Poll interval must be greater than or equal to " + str(
                     self.__MIN_POLL_INTERVAL))
@@ -375,16 +379,21 @@ class MarClient(Client):
         logger.debug("Response:\n%s",
                      json.dumps(resp_dict, sort_keys=True, indent=4,
                                 separators=(',', ': ')))
-        if "code" in resp_dict:
+        if isinstance(resp_dict, dict) and "code" in resp_dict:
             code = resp_dict['code']
+            if isinstance(code, bool) or not isinstance(code, (int, float)):
+                raise Exception("Error: invalid response code: " + str(code))
             if code < 200 or code >= 300:
-                if "body" in resp_dict and "applicationErrorList" in \
-                        resp_dict["body"]:
-                    error = resp_dict["body"]["applicationErrorList"][0]
+                body = resp_dict.get("body")
+                error_list = body.get("applicationErrorList") \
+                    if isinstance(body, dict) else None
+                if isinstance(error_list, list) and error_list and \
+                        isinstance(error_list[0], dict):
+                    error = error_list[0]
                     raise Exception(
-                        error["message"] + ": " + str(error["code"]))
-                if "body" in resp_dict:
-                    raise Exception(str(resp_dict["body"]) + ": " + str(code))
+                        str(error.get("message", "")) + ": " + str(error.get("code", code)))
+                if body is not None:
+                    raise Exception(str(body) + ": " + str(code))
 
                 raise Exception(
                     "Error: Received failure response code: " + str(

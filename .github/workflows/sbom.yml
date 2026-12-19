@@ -1,0 +1,28 @@
+name: SBOM
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      gate_mode:
+        description: 'soft | hard | auto'
+        type: choice
+        options: [soft, hard, auto]
+        default: soft
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    uses: JMuellerTX/sbom-kit/.github/workflows/reusable-sbom.yml@06975a1dae4ce123c04dadbfccde54a40c59e2af
+    with:
+      kit_repository: JMuellerTX/sbom-kit
+      kit_ref: 06975a1dae4ce123c04dadbfccde54a40c59e2af
+      gate_mode: ${{ inputs.gate_mode || 'soft' }}
+      signing: skip
+      allow_syft_fallback: true
+      allow_nothing_audited: true
